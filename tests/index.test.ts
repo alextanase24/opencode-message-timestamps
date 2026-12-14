@@ -26,6 +26,7 @@ mock.module("@opentui/core", () => ({
 
 import plugin from "../src/index.js";
 import type { Plugin } from "@opencode/plugin/tui";
+import { getApi } from "../src/api.js";
 import { loadSettingsFile } from "../src/settings-file.js";
 
 const FRAME_CALLBACK_KEY = Symbol.for("message-timestamps.frame-callback");
@@ -383,5 +384,52 @@ describe("plugin settings wiring", () => {
     await runSlash(recorder, "timestamp-settings");
     expect(recorder.dialogOptions[0]?.map((option) => option.title)).toContain("enabled: off");
     expect(recorder.toasts).toContain("Timestamps off");
+  });
+});
+
+describe("plugin service wiring", () => {
+  beforeEach(() => {
+    Reflect.deleteProperty(globalThis, FRAME_CALLBACK_KEY);
+  });
+
+  test("commands changing the settings reach service subscribers", async () => {
+    const settingsPath = tempSettings("service-notify");
+    writeFileSync(settingsPath, JSON.stringify({ enabled: true, showSeconds: true }));
+    const recorder = newRecorder();
+    const cleanup = plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath }));
+    try {
+      const api = getApi();
+      expect(api).toBeDefined();
+      let calls = 0;
+      const stop = api!.subscribe(() => {
+        calls += 1;
+      });
+
+      await runSlash(recorder, "timestamp");
+      expect(calls).toBe(1);
+
+      recorder.dialogReplies.push("showSeconds", "done");
+      await runSlash(recorder, "timestamp-settings");
+      expect(calls).toBe(2);
+
+      stop();
+      await runSlash(recorder, "timestamp");
+      expect(calls).toBe(2);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("cleanup withdraws the published service", () => {
+    const settingsPath = tempSettings("service-cleanup");
+    const recorder = newRecorder();
+    const cleanup = plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath }));
+
+    const api = getApi();
+    expect(api).toBeDefined();
+    cleanup();
+
+    expect(getApi()).toBeUndefined();
+    expect((globalThis as Record<symbol, unknown>)[Symbol.for("message-timestamps.api")]).toBeUndefined();
   });
 });

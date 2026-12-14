@@ -2,6 +2,7 @@ import type { Plugin } from "@opencode/plugin/tui";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { createAdapter } from "./adapter.js";
+import { notifyApiListeners, publishApi } from "./api.js";
 import type { Adapter, RenderNode, TimelineMessage } from "./adapter.js";
 import { validateConfig } from "./config.js";
 import type { Config } from "./config.js";
@@ -142,6 +143,7 @@ const plugin = {
     let lastSummary: SessionSummary | null = null;
     let panel: ReturnType<typeof createSessionPanel> | null = null;
     let releaseSlot: (() => void) | null = null;
+    let unpublishApi: (() => void) | null = null;
     const now = (): number => Date.now();
 
     try {
@@ -162,6 +164,7 @@ const plugin = {
         } catch {
           // renderer may already be torn down
         }
+        notifyApiListeners();
       };
       adapter = createAdapter({
         getConfig,
@@ -169,6 +172,7 @@ const plugin = {
         onError: () => notify(),
       });
       adapter.setEnabled(config.enabled);
+      unpublishApi = publishApi(getConfig);
 
       if (typeof context.keymap?.layer === "function") {
         context.keymap.layer(() => ({
@@ -268,6 +272,8 @@ const plugin = {
           releaseFrameCallback(registry, rendererKey);
         }
         adapter?.dispose();
+        unpublishApi?.();
+        unpublishApi = null;
       };
     } catch {
       releaseSlot?.();
@@ -279,6 +285,8 @@ const plugin = {
         releaseFrameCallback(registry, rendererKey);
       }
       adapter?.dispose();
+      unpublishApi?.();
+      unpublishApi = null;
       notify();
       return () => {};
     }

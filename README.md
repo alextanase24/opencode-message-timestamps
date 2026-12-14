@@ -110,6 +110,39 @@ It fetches the npm `latest` dist-tag and prints either `Up to date: <version>` o
 
 To update, run `bunx opencode-message-timestamps@latest` and restart OpenCode fully so it reloads the plugin.
 
+## Use from another plugin
+
+Other TUI plugins can show times in the same format. OpenCode has no way for TUI plugins to import one another, so the plugin publishes a small service on `globalThis` under a well-known symbol:
+
+```ts
+interface MessageTimestampsApi {
+  readonly version: 1
+  /** False while timestamps are switched off, for example with /timestamp. */
+  enabled(): boolean
+  /** Formats a time in milliseconds exactly as message timestamps are shown. */
+  format(ms: number, now?: number): string
+  /** Calls the listener after the settings change. Returns a function that stops it. */
+  subscribe(listener: () => void): () => void
+}
+
+function messageTimestamps(): MessageTimestampsApi | undefined {
+  const api = (globalThis as Record<symbol, unknown>)[Symbol.for("message-timestamps.api")] as
+    | MessageTimestampsApi
+    | undefined
+
+  return api?.version === 1 ? api : undefined
+}
+```
+
+Rules for a consumer:
+
+- Look the service up when you need it, not once at startup. Then the load order of the two plugins does not matter, and a reload of this plugin is picked up.
+- Treat it as optional. It is `undefined` when this plugin is not installed or is switched off in the plugin list; show no time in that case, or your own.
+- Respect `enabled()`: when the user has switched timestamps off, show none.
+- A subscription outlives a reload of this plugin. Subscribers are also called when the service appears or goes away.
+
+The plugin hands out text only. Each consumer draws it in its own part of the screen.
+
 ## Known limitations
 
 - The `@opentui/core` peer range is `>=0.8.0` but development pins `^0.9.17`; only that pinned version is validated and other versions are untested.
