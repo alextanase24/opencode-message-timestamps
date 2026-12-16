@@ -1,7 +1,7 @@
 {
   "name": "opencode-message-timestamps",
   "version": "0.6.0",
-  "description": "OpenCode TUI plugin that shows a local timestamp above user messages and appends the completion time to the assistant footer.",
+  "description": "OpenCode TUI plugin that shows local timestamps above user and assistant messages and appends completion time to the assistant footer.",
   "type": "module",
   "bin": {
     "opencode-message-timestamps": "./dist/src/cli.js"

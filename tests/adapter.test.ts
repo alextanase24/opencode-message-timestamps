@@ -159,11 +159,12 @@ function userTree(messageID: string, initialText = "hello"): { root: FakeNode; l
   return { root: container(undefined, row), leaf };
 }
 
-function assistantTree(messageID: string): { root: FakeNode; footerLeaf: FakeNode } {
-  const partRow = container(`session-part:${messageID}:text:0`, container(undefined, textLeaf(undefined, "thinking")));
+function assistantTree(messageID: string): { root: FakeNode; footerLeaf: FakeNode; partLeaf: FakeNode } {
+  const partLeaf = textLeaf(undefined, "thinking");
+  const partRow = container(`session-part:${messageID}:text:0`, container(undefined, partLeaf));
   const footerLeaf = textLeaf(undefined, "2.0s");
   const footer = container(undefined, footerLeaf);
-  return { root: container(undefined, container(undefined, partRow, footer)), footerLeaf };
+  return { root: container(undefined, container(undefined, partRow, footer)), footerLeaf, partLeaf };
 }
 
 describe("createAdapter real placement", () => {
@@ -209,6 +210,75 @@ describe("createAdapter real placement", () => {
 
     expect(errors).toHaveLength(0);
     expect(footerLeaf.items).toEqual(["2.0s"]);
+  });
+
+  test("assistant start stamp is off by default", () => {
+    const { adapter } = harness();
+    const { root, partLeaf } = assistantTree("a1");
+    adapter.update("s1", root, [
+      { id: "a1", role: "assistant", time: { created: ms }, textRowID: "session-part:a1:text:0" },
+    ]);
+
+    expect(partLeaf.items).toEqual(["thinking"]);
+  });
+
+  test("assistant start stamp uses time.created before completion exists", () => {
+    const { adapter } = harness({ assistantStartMessages: true });
+    const { root, partLeaf } = assistantTree("a1");
+    adapter.update("s1", root, [
+      { id: "a1", role: "assistant", time: { created: ms }, textRowID: "session-part:a1:text:0" },
+    ]);
+
+    expect(partLeaf.items).toEqual([formatted(ms) + "\n", "thinking"]);
+  });
+
+  test("assistant start and completion stamps are independent", () => {
+    const { adapter } = harness({ assistantStartMessages: true });
+    const { root, partLeaf, footerLeaf } = assistantTree("a1");
+    adapter.update("s1", root, [
+      {
+        id: "a1",
+        role: "assistant",
+        time: { created: ms, completed: ms + 1000 },
+        textRowID: "session-part:a1:text:0",
+      },
+    ]);
+
+    expect(partLeaf.items).toEqual([formatted(ms) + "\n", "thinking"]);
+    expect(footerLeaf.items).toEqual(["2.0s", " · " + formatted(ms + 1000)]);
+  });
+
+  test("assistant start stamp is idempotent and cleared with other stamps", () => {
+    const { adapter } = harness({ assistantStartMessages: true });
+    const { root, partLeaf } = assistantTree("a1");
+    const messages = [
+      { id: "a1", role: "assistant" as const, time: { created: ms }, textRowID: "session-part:a1:text:0" },
+    ];
+    adapter.update("s1", root, messages);
+    adapter.update("s1", root, messages);
+    expect(partLeaf.items).toEqual([formatted(ms) + "\n", "thinking"]);
+
+    adapter.clearStamps();
+    expect(partLeaf.items).toEqual(["thinking"]);
+  });
+
+  test("assistant start stamp can target the boundary row", () => {
+    const { adapter } = harness({ assistantStartMessages: true });
+    const leaf = textLeaf(undefined, "hello");
+    const root = container(undefined, container("a1", container(undefined, leaf)));
+    adapter.update("s1", root, [
+      { id: "a1", role: "assistant", time: { created: ms }, textRowID: "a1" },
+    ]);
+
+    expect(leaf.items).toEqual([formatted(ms) + "\n", "hello"]);
+  });
+
+  test("assistant start stamp needs a text row", () => {
+    const { adapter } = harness({ assistantStartMessages: true });
+    const { root, partLeaf } = assistantTree("a1");
+    adapter.update("s1", root, [{ id: "a1", role: "assistant", time: { created: ms } }]);
+
+    expect(partLeaf.items).toEqual(["thinking"]);
   });
 
   test("e. assistant whose next sibling references another message is skipped", () => {

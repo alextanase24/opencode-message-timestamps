@@ -21,6 +21,8 @@ export type TimelineMessage = {
   id: string;
   role: "user" | "assistant";
   time?: { created?: number; completed?: number };
+  /** Render-tree row holding the first non-empty assistant text part. */
+  textRowID?: string;
 };
 
 export type AdapterDeps = {
@@ -38,6 +40,7 @@ export type Adapter = {
 
 const SEPARATOR = " · ";
 const USER_SUFFIX = "\n";
+const ASSISTANT_START_SUFFIX = "\n";
 
 export type TextStamp = string | object;
 
@@ -404,13 +407,24 @@ function carriesStamp(store: StampStore, key: string, leaf: RenderNode): boolean
 
 function signatureOf(sessionID: string, messages: readonly TimelineMessage[]): string {
   const lastID = messages.length > 0 ? messages[messages.length - 1].id : "-";
+  let started = 0;
   let completed = 0;
+  let textRows = "";
   for (const message of messages) {
-    if (message.role === "assistant" && positive(message.time?.completed) !== null) {
+    if (message.role !== "assistant") {
+      continue;
+    }
+    if (positive(message.time?.created) !== null) {
+      started += 1;
+    }
+    if (positive(message.time?.completed) !== null) {
       completed += 1;
     }
+    if (message.textRowID !== undefined) {
+      textRows += `${message.id}:${message.textRowID};`;
+    }
   }
-  return `${sessionID}|${messages.length}|${lastID}|${completed}`;
+  return `${sessionID}|${messages.length}|${lastID}|${started}|${completed}|${textRows}`;
 }
 
 function referencesOtherMessage(
@@ -566,6 +580,59 @@ export function createAdapter(deps: AdapterDeps): Adapter {
     store.texts.set(key, value);
   };
 
+  const applyAssistantStart = (
+    root: RenderNode,
+    sessionID: string,
+    message: TimelineMessage,
+    config: Config,
+    now: number,
+  ): void => {
+    if (!isEnabled(config, "assistantStart")) {
+      return;
+    }
+    const ms = positive(message.time?.created);
+    const rowID = message.textRowID;
+    if (ms === null || rowID === undefined) {
+      return;
+    }
+    const row = findNodeByID(root, rowID);
+    if (row === null) {
+      return;
+    }
+    const leaf = findTextLeafDescendant(row, 6, 200);
+    if (leaf === null) {
+      return;
+    }
+    const key = `as:${sessionID}:${message.id}`;
+    if (carriesStamp(store, key, leaf)) {
+      return;
+    }
+    const value = textFor(ms, config, now) + ASSISTANT_START_SUFFIX;
+    const first = textChildList(leaf)[0];
+    const fg = stampColor(leaf);
+    const place = (child: TextStamp): { start: number; count: number } | null => {
+      try {
+        if (first !== undefined && leaf.insertBefore !== undefined) {
+          leaf.insertBefore(child, first);
+          const list = textChildList(leaf);
+          const index = list.indexOf(child);
+          return { start: index >= 0 ? index : 0, count: 1 };
+        }
+      } catch {
+        return null;
+      }
+      return appendStamp(leaf, child);
+    };
+    const styled = stampValue(value, fg);
+    const placement = place(styled) ?? place(value);
+    if (placement === null) {
+      return;
+    }
+    store.inserted.push({ leaf, start: placement.start, count: placement.count });
+    store.stamped.add(key);
+    store.texts.set(key, value);
+  };
+
   const applyAssistant = (
     root: RenderNode,
     sessionID: string,
@@ -650,6 +717,7 @@ export function createAdapter(deps: AdapterDeps): Adapter {
         if (message.role === "user") {
           applyUser(root, sessionID, message, config, now);
         } else {
+          applyAssistantStart(root, sessionID, message, config, now);
           applyAssistant(root, sessionID, parentMap, message, config, now, messages);
         }
       }

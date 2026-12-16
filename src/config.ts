@@ -5,6 +5,7 @@ export type Config = {
   enabled: boolean;
   userMessages: boolean;
   assistantMessages: boolean;
+  assistantStartMessages: boolean;
   showDate: boolean;
   showSeconds: boolean;
   showSessionPanel: boolean;
@@ -18,6 +19,7 @@ export const DEFAULT_CONFIG: Config = Object.freeze({
   enabled: true,
   userMessages: true,
   assistantMessages: true,
+  assistantStartMessages: false,
   showDate: true,
   showSeconds: true,
   showSessionPanel: true,
@@ -31,6 +33,7 @@ const BOOLEAN_KEYS = [
   "enabled",
   "userMessages",
   "assistantMessages",
+  "assistantStartMessages",
   "showDate",
   "showSeconds",
   "showSessionPanel",
@@ -70,9 +73,12 @@ export function validateConfig(input: unknown): Config {
   return config;
 }
 
-export function isEnabled(config: Config, position: "user" | "assistant"): boolean {
+export function isEnabled(config: Config, position: "user" | "assistant" | "assistantStart"): boolean {
   if (!config.enabled) {
     return false;
   }
-  return position === "user" ? config.userMessages : config.assistantMessages;
+  if (position === "user") {
+    return config.userMessages;
+  }
+  return position === "assistantStart" ? config.assistantStartMessages : config.assistantMessages;
 }

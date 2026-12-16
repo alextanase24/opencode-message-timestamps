@@ -1,6 +1,6 @@
 # OpenCode Message Timestamps
 
-Adds a timestamp line above each user message (from `time.created`) and a completion time to the assistant footer (from `time.completed`), after the model, duration and tokens-per-second metadata, separated by ` · `.
+Adds a timestamp line above each user message (from `time.created`) and a completion time to the assistant footer (from `time.completed`), after the model, duration and tokens-per-second metadata, separated by ` · `. An optional assistant start timestamp (also from `time.created`) can be shown above the assistant's first text block, including while the response is still streaming.
 
 ## Status
 
@@ -8,14 +8,15 @@ Pre-1.0: this plugin relies on OpenCode's internal render tree, so it may break 
 
 ## Behaviour
 
-- The assistant timestamp appears only when `time.completed` exists; nothing is shown during streaming, and interrupted responses show no timestamp.
+- The assistant completion timestamp appears only when `time.completed` exists; nothing is shown during streaming, and interrupted responses show no completion timestamp.
+- With `assistantStartMessages` enabled, the assistant start timestamp appears above the first non-empty assistant text block as soon as that block renders. It is independent of the completion timestamp and is off by default.
 - Timezone and locale come from the system through `Intl`. Today shows time only (`HH:mm`, or `HH:mm:ss` with `showSeconds`); other days prefix the date components in locale order, then the time (for example `15.06.2026 09:30:45` for `ro-RO` and `06.15.2026 09:30:45` for `en-US`).
 - The stamp is one short line in a colour derived from the target text leaf's own `fg`: RGB scaled by 0.85 with alpha kept, so a dimmer theme variant; without a usable `fg` a fixed grey (`150, 150, 150`) is used.
 - A shared dedupe store keyed by session and message keeps exactly one stamp per position even though the host loads the plugin module twice; the same message id in two sessions is stamped once per session. A line rebuilt from scratch, as when a session is reopened, is stamped again unless it already carries the stamp.
 
 ## Toggle and settings
 
-`/timestamp` (also in the command palette as "Toggle message timestamps") switches all stamps on or off. `/timestamp-settings` opens a native dialog listing `enabled`, `userMessages`, `assistantMessages`, `showDate`, `showSeconds` and `showSessionPanel` with their current values, plus three format rows (`dateFormat` and `hourFormat` cycle through their allowed values, `Edit date pattern…` prompts for a pattern prefilled with the current one) and `Done`. Selecting a row saves it and reopens the dialog; `Done` or Esc closes it. An empty pattern answer is rejected with an alert. `panelCollapsed` is not in the dialog: clicking the session panel title collapses or expands it.
+`/timestamp` (also in the command palette as "Toggle message timestamps") switches all stamps on or off. `/timestamp-settings` opens a native dialog listing `enabled`, `userMessages`, `assistantMessages`, `assistantStartMessages`, `showDate`, `showSeconds` and `showSessionPanel` with their current values, plus three format rows (`dateFormat` and `hourFormat` cycle through their allowed values, `Edit date pattern…` prompts for a pattern prefilled with the current one) and `Done`. Selecting a row saves it and reopens the dialog; `Done` or Esc closes it. An empty pattern answer is rejected with an alert. `panelCollapsed` is not in the dialog: clicking the session panel title collapses or expands it.
 
 Both commands write `message-timestamps.json` and apply the change immediately. A switch is written first and applied only when the write succeeded: on failure the dialog reports it, the previous value stays in force, and `/timestamp` leaves the toggle as it was. Turning stamps off removes all stamps at once; turning them on restores exactly one per position, and cleanup is idempotent.
 
@@ -30,6 +31,7 @@ Precedence is the file, then the plugin options, then the defaults. A missing fi
   "enabled": true,
   "userMessages": true,
   "assistantMessages": true,
+  "assistantStartMessages": false,
   "showDate": true,
   "showSeconds": true,
   "showSessionPanel": true,
@@ -123,10 +125,11 @@ The plugin hands out text only; each consumer draws it in its own part of the sc
 - Colour handling assumes the host `fg` is an `RGBA` from the same `@opentui/core` copy; a different class copy is not validated, so timestamps may render unstyled.
 - Stamp bookkeeping keeps one entry per message, cleared only by toggling timestamps on, so a long-lived session with many messages holds that memory until then.
 - No render node exposes a width, so stamps are never shortened and may overflow on a very narrow terminal.
+- Assistant start stamps are prepended to the first text leaf of the first text block. If that block is a code block, the stamp may render inside it.
 
 ## Tested platforms
 
-Tested: WSL2 only. Untested: native Windows, macOS, non-WSL Linux, SSH sessions, containers, and the GUI/desktop client.
+Tested: WSL2 and native Linux (CachyOS, OpenCode 2.5.1). Untested: native Windows, macOS, SSH sessions, containers, and the GUI/desktop client.
 
 ## Non-invasive
 

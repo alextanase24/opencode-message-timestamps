@@ -87,8 +87,47 @@ function timelineTime(value: unknown): { created?: number; completed?: number } 
   return time;
 }
 
+function assistantTextRowID(messageID: string, content: unknown): string | undefined {
+  if (!Array.isArray(content)) {
+    return undefined;
+  }
+  const ordinals = { text: 0, reasoning: 0 };
+  let firstRenderable: string | undefined;
+  let firstText: string | undefined;
+  for (const value of content) {
+    if (typeof value !== "object" || value === null) {
+      continue;
+    }
+    const part = value as Record<string, unknown>;
+    if (part.type === "tool") {
+      if (typeof part.id === "string") {
+        firstRenderable ??= part.id;
+      }
+      continue;
+    }
+    if (part.type !== "text" && part.type !== "reasoning") {
+      continue;
+    }
+    const ordinal = ordinals[part.type];
+    ordinals[part.type] += 1;
+    if (typeof part.text !== "string" || part.text.trim() === "") {
+      continue;
+    }
+    const partID = `${part.type}:${ordinal}`;
+    firstRenderable ??= partID;
+    if (part.type === "text") {
+      firstText = partID;
+      break;
+    }
+  }
+  if (firstText === undefined) {
+    return undefined;
+  }
+  return firstText === firstRenderable ? messageID : `session-part:${messageID}:${firstText}`;
+}
+
 // Host message entries expose either "role" or "type"; keep only user/assistant turns.
-function toTimeline(messages: readonly unknown[]): TimelineMessage[] {
+export function toTimeline(messages: readonly unknown[], assistantStart = false): TimelineMessage[] {
   const result: TimelineMessage[] = [];
   for (const message of messages) {
     if (typeof message !== "object" || message === null) {
@@ -100,7 +139,12 @@ function toTimeline(messages: readonly unknown[]): TimelineMessage[] {
     if (typeof id !== "string" || (role !== "user" && role !== "assistant")) {
       continue;
     }
-    result.push({ id, role, time: timelineTime(record.time) });
+    result.push({
+      id,
+      role,
+      time: timelineTime(record.time),
+      textRowID: assistantStart && role === "assistant" ? assistantTextRowID(id, record.content) : undefined,
+    });
   }
   return result;
 }
@@ -247,7 +291,7 @@ const plugin = {
             if (sessionID === null) {
               return;
             }
-            const timeline = toTimeline(context.data.session.message.list(sessionID));
+            const timeline = toTimeline(context.data.session.message.list(sessionID), config.assistantStartMessages);
             lastSummary = summarizeSession(timeline, now());
             panel?.update(sessionPanelRows(lastSummary, config, now()));
             adapter?.update(sessionID, rootNode(), timeline);

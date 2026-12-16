@@ -17,6 +17,7 @@ export const SETTINGS_KEYS: readonly SettingsKey[] = Object.freeze([
   "enabled",
   "userMessages",
   "assistantMessages",
+  "assistantStartMessages",
   "showDate",
   "showSeconds",
   "showSessionPanel",

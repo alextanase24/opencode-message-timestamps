@@ -121,7 +121,7 @@ describe("settings dialog loop", () => {
     expect(h.selects).toHaveLength(2);
     expect(h.selects[0].current).toBeUndefined();
     expect(h.selects[1].current).toBe("showSeconds");
-    expect(h.selects[1].options[4]?.title).toBe("showSeconds: off");
+    expect(h.selects[1].options.find((option) => option.value === "showSeconds")?.title).toBe("showSeconds: off");
     expect(h.alerts).toHaveLength(0);
   });
 
@@ -191,7 +191,7 @@ describe("settings dialog loop", () => {
     expect(state.config.showDate).toBe(true);
     expect(h.selects).toHaveLength(2);
     expect(h.selects[1].current).toBe("showDate");
-    expect(h.selects[1].options[3]?.title).toBe("showDate: on");
+    expect(h.selects[1].options.find((option) => option.value === "showDate")?.title).toBe("showDate: on");
   });
 
   test("a host failure is reported once instead of rejecting", async () => {

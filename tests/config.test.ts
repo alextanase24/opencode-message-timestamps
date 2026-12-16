@@ -52,6 +52,13 @@ describe("validateConfig", () => {
     expect(validateConfig({ panelCollapsed: "yes" }).panelCollapsed).toBe(false);
     expect(validateConfig({ panelCollapsed: undefined }).panelCollapsed).toBe(false);
   });
+
+  test("assistantStartMessages defaults to false and only accepts booleans", () => {
+    expect(DEFAULT_CONFIG.assistantStartMessages).toBe(false);
+    expect(validateConfig({ assistantStartMessages: true }).assistantStartMessages).toBe(true);
+    expect(validateConfig({ assistantStartMessages: "yes" }).assistantStartMessages).toBe(false);
+    expect(validateConfig({ assistantStartMessages: undefined }).assistantStartMessages).toBe(false);
+  });
 });
 
 describe("isEnabled", () => {
@@ -68,6 +75,10 @@ describe("isEnabled", () => {
 
     expect(isEnabled({ ...all, assistantMessages: false }, "assistant")).toBe(false);
     expect(isEnabled({ ...all, assistantMessages: false }, "user")).toBe(true);
+
+    expect(isEnabled(all, "assistantStart")).toBe(false);
+    expect(isEnabled({ ...all, assistantStartMessages: true }, "assistantStart")).toBe(true);
+    expect(isEnabled({ ...all, assistantStartMessages: true, enabled: false }, "assistantStart")).toBe(false);
 
     expect(isEnabled({ ...all, enabled: false, userMessages: true }, "user")).toBe(false);
   });

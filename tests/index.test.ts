@@ -24,7 +24,7 @@ mock.module("@opentui/core", () => ({
   },
 }));
 
-import plugin from "../src/index.js";
+import plugin, { toTimeline } from "../src/index.js";
 import type { Plugin } from "@opencode/plugin/tui";
 import { getApi } from "../src/api.js";
 import { loadSettingsFile } from "../src/settings-file.js";
@@ -431,5 +431,90 @@ describe("plugin service wiring", () => {
 
     expect(getApi()).toBeUndefined();
     expect((globalThis as Record<symbol, unknown>)[Symbol.for("message-timestamps.api")]).toBeUndefined();
+  });
+});
+
+describe("toTimeline assistant text rows", () => {
+  test("user messages have no assistant text row", () => {
+    expect(toTimeline([{ id: "u1", type: "user", time: { created: 1 } }])).toEqual([
+      { id: "u1", role: "user", time: { created: 1 }, textRowID: undefined },
+    ]);
+  });
+
+  test("text-only assistant messages use the boundary row", () => {
+    const [message] = toTimeline([
+      { id: "a1", type: "assistant", time: { created: 1 }, content: [{ type: "text", text: "hello" }] },
+    ], true);
+
+    expect(message.textRowID).toBe("a1");
+  });
+
+  test("assistant text rows are only computed when start stamps are enabled", () => {
+    const [message] = toTimeline([
+      { id: "a1", type: "assistant", time: { created: 1 }, content: [{ type: "text", text: "hello" }] },
+    ]);
+
+    expect(message.textRowID).toBeUndefined();
+  });
+
+  test("text after reasoning uses its session-part row", () => {
+    const [message] = toTimeline([
+      {
+        id: "a1",
+        type: "assistant",
+        time: { created: 1 },
+        content: [
+          { type: "reasoning", text: "thinking" },
+          { type: "text", text: "hello" },
+        ],
+      },
+    ], true);
+
+    expect(message.textRowID).toBe("session-part:a1:text:0");
+  });
+
+  test("text after a tool uses its session-part row", () => {
+    const [message] = toTimeline([
+      {
+        id: "a1",
+        type: "assistant",
+        time: { created: 1 },
+        content: [
+          { type: "tool", id: "tool-1" },
+          { type: "text", text: "hello" },
+        ],
+      },
+    ], true);
+
+    expect(message.textRowID).toBe("session-part:a1:text:0");
+  });
+
+  test("empty leading text parts do not shift the rendered row", () => {
+    const [message] = toTimeline([
+      {
+        id: "a1",
+        type: "assistant",
+        time: { created: 1 },
+        content: [
+          { type: "text", text: "" },
+          { type: "text", text: "hello" },
+        ],
+      },
+    ], true);
+
+    expect(message.textRowID).toBe("a1");
+  });
+
+  test("assistant messages without text have no start row", () => {
+    const [message] = toTimeline([
+      {
+        id: "a1",
+        type: "assistant",
+        time: { created: 1 },
+        content: [{ type: "tool", id: "tool-1" }],
+      },
+    ], true);
+
+    expect(message.textRowID).toBeUndefined();
   });
 });
