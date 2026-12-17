@@ -33,7 +33,7 @@ export function sessionPanelRows(
 
 export type PanelText = { content: string };
 
-export type PanelBox = { add?(child: unknown): void; remove?(child: unknown): void };
+export type PanelBox = { readonly isDestroyed?: boolean; add?(child: unknown): void; remove?(child: unknown): void };
 
 export type SessionPanel = { readonly nodes: unknown[]; update(rows: readonly string[]): void };
 
@@ -74,7 +74,7 @@ export function createSessionPanel(renderer: RenderContext, options: SessionPane
   return {
     nodes: box === null ? [] : [box as unknown],
     update(rows: readonly string[]): void {
-      if (box === null || header === null || details === null) {
+      if (box === null || box.isDestroyed || header === null || details === null) {
         return;
       }
       try {

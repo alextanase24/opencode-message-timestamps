@@ -51,7 +51,7 @@ type FakeCommand = {
 };
 
 type FakeClaim = {
-  render: () => unknown;
+  render: (props: { sessionID: string }) => unknown;
   append?: unknown;
   prepend?: unknown;
   before?: unknown;
@@ -168,7 +168,7 @@ async function runSlash(recorder: Recorder, name: string): Promise<void> {
 type FakeBox = { options: { onMouseDown: () => void }; children: Array<{ content: string }> };
 
 function panelBox(recorder: Recorder): FakeBox {
-  const nodes = recorder.claims[0].render() as unknown[];
+  const nodes = recorder.claims[0].render({ sessionID: "session-1" }) as unknown[];
   return nodes[0] as FakeBox;
 }
 
@@ -262,15 +262,16 @@ describe("plugin sidebar slot", () => {
     expect(recorder.released).toBe(1);
   });
 
-  test("the slot render returns one stable box before any session loads", async () => {
+  test("the slot creates a new populated panel when the sidebar remounts", () => {
     const recorder = newRecorder();
     plugin.setup(fakeContext(fakeRenderer(recorder), recorder));
 
-    const nodes = recorder.claims[0].render() as unknown[];
-    expect(Array.isArray(nodes)).toBe(true);
-    expect(nodes).toHaveLength(1);
-    expect(nodes).toEqual(recorder.claims[0].render() as unknown[]);
-    expect(panelContent(recorder)).toBe("");
+    const first = panelBox(recorder);
+    const second = panelBox(recorder);
+
+    expect(second).not.toBe(first);
+    expect(first.children[0]?.content).toContain("Session Timestamp");
+    expect(second.children[0]?.content).toContain("Session Timestamp");
   });
 });
 
