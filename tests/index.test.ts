@@ -4,13 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 mock.module("@opentui/core", () => ({
+  TextAttributes: { BOLD: 1 },
   StyledText: class {},
   RGBA: { fromInts: () => ({}) },
   BoxRenderable: class {
-    options: { flexDirection: string; gap: number; onMouseDown: () => void };
     children: unknown[] = [];
-    constructor(_ctx: unknown, options: { flexDirection: string; gap: number; onMouseDown: () => void }) {
-      this.options = options;
+    constructor(ctx: unknown, _options: unknown) {
+      if ((ctx as { failPanel?: boolean } | null)?.failPanel === true) {
+        throw new Error("broken renderer");
+      }
     }
     add(child: unknown): void {
       this.children.push(child);
@@ -18,8 +20,10 @@ mock.module("@opentui/core", () => ({
   },
   TextRenderable: class {
     content: string;
-    constructor(_ctx: unknown, options: { content?: string }) {
+    onMouseUp?: (event: { button: number }) => void;
+    constructor(_ctx: unknown, options: { content?: string; onMouseUp?: (event: { button: number }) => void }) {
       this.content = options.content ?? "";
+      this.onMouseUp = options.onMouseUp;
     }
   },
 }));
@@ -51,7 +55,7 @@ type FakeCommand = {
 };
 
 type FakeClaim = {
-  render: () => unknown;
+  render: (props: { sessionID: string }) => unknown;
   append?: unknown;
   prepend?: unknown;
   before?: unknown;
@@ -61,6 +65,7 @@ type FakeClaim = {
 
 type FakeRenderer = {
   root: object;
+  failPanel?: boolean;
   setFrameCallback?: (callback: () => Promise<void>) => void;
   removeFrameCallback?: (callback: () => Promise<void>) => void;
   requestRender: () => void;
@@ -71,6 +76,7 @@ type LayerShape = { commands?: readonly FakeCommand[] };
 type ContextOptions = {
   settingsPath?: string;
   options?: unknown;
+  messages?: readonly unknown[] | null;
 };
 
 function fakeRenderer(recorder: Recorder, withFrameCallback = true): FakeRenderer {
@@ -90,6 +96,7 @@ function fakeContext(renderer: unknown, recorder: Recorder, extra: ContextOption
     options: extra.options ?? {},
     settingsPath: extra.settingsPath,
     renderer,
+    theme: { text: { base: "#ffffff", muted: "#808080" } },
     storage: {
       store: (_name: string, _options: unknown) => [
         { enabled: true },
@@ -133,7 +140,8 @@ function fakeContext(renderer: unknown, recorder: Recorder, extra: ContextOption
     data: {
       session: {
         message: {
-          list: (_sessionID: string) => [{ id: "m1", role: "user", time: { created: Date.now() } }],
+          list: (_sessionID: string) =>
+            extra.messages !== undefined ? extra.messages : [{ id: "m1", role: "user", time: { created: Date.now() } }],
         },
       },
     },
@@ -165,10 +173,10 @@ async function runSlash(recorder: Recorder, name: string): Promise<void> {
   await command.run();
 }
 
-type FakeBox = { options: { onMouseDown: () => void }; children: Array<{ content: string }> };
+type FakeBox = { children: Array<{ content: string; onMouseUp?: (event: { button: number }) => void }> };
 
 function panelBox(recorder: Recorder): FakeBox {
-  const nodes = recorder.claims[0].render() as unknown[];
+  const nodes = recorder.claims[0].render({ sessionID: "session-1" }) as unknown[];
   return nodes[0] as FakeBox;
 }
 
@@ -262,14 +270,34 @@ describe("plugin sidebar slot", () => {
     expect(recorder.released).toBe(1);
   });
 
-  test("the slot render returns one stable box before any session loads", async () => {
+  test("the slot creates a new populated panel when the sidebar remounts", () => {
     const recorder = newRecorder();
     plugin.setup(fakeContext(fakeRenderer(recorder), recorder));
 
-    const nodes = recorder.claims[0].render() as unknown[];
-    expect(Array.isArray(nodes)).toBe(true);
-    expect(nodes).toHaveLength(1);
-    expect(nodes).toEqual(recorder.claims[0].render() as unknown[]);
+    const first = panelBox(recorder);
+    const second = panelBox(recorder);
+
+    expect(second).not.toBe(first);
+    expect(first.children[0]?.content).toContain("Session Timestamp");
+    expect(second.children[0]?.content).toContain("Session Timestamp");
+  });
+
+  test("a broken renderer during panel creation does not throw and still claims the slot", () => {
+    const recorder = newRecorder();
+    const renderer = fakeRenderer(recorder);
+    renderer.failPanel = true;
+
+    expect(() => plugin.setup(fakeContext(renderer, recorder))).not.toThrow();
+    expect(recorder.claims).toHaveLength(1);
+    expect(() => recorder.claims[0].render({ sessionID: "session-1" })).not.toThrow();
+    expect(recorder.claims[0].render({ sessionID: "session-1" })).toEqual([]);
+  });
+
+  test("the slot render tolerates a null message list", () => {
+    const recorder = newRecorder();
+    plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { messages: null }));
+
+    expect(() => recorder.claims[0].render({ sessionID: "session-1" })).not.toThrow();
     expect(panelContent(recorder)).toBe("");
   });
 });
@@ -321,13 +349,13 @@ describe("plugin settings wiring", () => {
     const recorder = newRecorder();
     plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath }));
 
-    panelBox(recorder).options.onMouseDown();
+    panelBox(recorder).children[0].onMouseUp?.({ button: 0 });
     expect(loadSettingsFile(settingsPath).panelCollapsed).toBe(true);
 
     await runFrame(recorder);
     expect(panelContent(recorder)).toContain("▸ Session Timestamp");
 
-    panelBox(recorder).options.onMouseDown();
+    panelBox(recorder).children[0].onMouseUp?.({ button: 0 });
     expect(loadSettingsFile(settingsPath).panelCollapsed).toBe(false);
   });
 
@@ -336,7 +364,7 @@ describe("plugin settings wiring", () => {
     const recorder = newRecorder();
     plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath }));
 
-    panelBox(recorder).options.onMouseDown();
+    panelBox(recorder).children[0].onMouseUp?.({ button: 0 });
 
     expect(recorder.toasts).toHaveLength(1);
     await runFrame(recorder);
