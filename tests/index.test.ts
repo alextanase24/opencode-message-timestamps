@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 mock.module("@opentui/core", () => ({
+  TextAttributes: { BOLD: 1 },
   StyledText: class {},
   RGBA: { fromInts: () => ({}) },
   BoxRenderable: class {

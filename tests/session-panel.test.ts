@@ -2,7 +2,12 @@ import { describe, expect, mock, test } from "bun:test";
 import type { RenderContext } from "@opentui/core";
 
 type BoxOptions = { flexDirection: string; gap: number; justifyContent?: string };
-type TextOptions = { content?: string; textAlign?: string; onMouseUp?: (event: { button: number }) => void };
+type TextOptions = {
+  content?: string;
+  attributes?: number;
+  textAlign?: string;
+  onMouseUp?: (event: { button: number }) => void;
+};
 
 class FakeBox {
   children: unknown[] = [];
@@ -21,7 +26,11 @@ class FakeText {
   }
 }
 
-mock.module("@opentui/core", () => ({ BoxRenderable: FakeBox, TextRenderable: FakeText }));
+mock.module("@opentui/core", () => ({
+  BoxRenderable: FakeBox,
+  TextAttributes: { BOLD: 1 },
+  TextRenderable: FakeText,
+}));
 
 import { DEFAULT_CONFIG } from "../src/config.js";
 import { createSessionPanel, sessionPanelRows } from "../src/session-panel.js";
@@ -89,6 +98,7 @@ describe("createSessionPanel", () => {
     const { panel, header, details } = panelWith();
     panel.update(expandedRows);
     expect(header.content).toBe("▾ Session Timestamp");
+    expect(header.options.attributes).toBe(1);
     expect(header.fg).toBe(textColors.base);
     const rows = details.children as FakeBox[];
     expect(rows).toHaveLength(3);

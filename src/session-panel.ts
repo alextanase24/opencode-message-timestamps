@@ -1,4 +1,4 @@
-import { BoxRenderable, TextRenderable } from "@opentui/core";
+import { BoxRenderable, TextAttributes, TextRenderable } from "@opentui/core";
 import type { RGBA, RenderContext } from "@opentui/core";
 import type { Config } from "./config.js";
 import { formatElapsed } from "./session-summary.js";
@@ -48,6 +48,7 @@ export function createSessionPanel(renderer: RenderContext, options: SessionPane
   const box = new BoxRenderable(renderer, { flexDirection: "column", gap: 0, visible: false });
   const header = new TextRenderable(renderer, {
     content: "",
+    attributes: TextAttributes.BOLD,
     selectable: false,
     onMouseUp: (event) => {
       if (event.button === 0) {
