@@ -38,42 +38,56 @@ export type SessionPanelOptions = {
   textColors: { readonly base: string | RGBA; readonly muted: string | RGBA };
 };
 
+type PanelView = {
+  box: BoxRenderable;
+  header: TextRenderable;
+  details: BoxRenderable;
+  metrics: Array<{ label: TextRenderable; value: TextRenderable }>;
+};
+
 function setContent(node: TextRenderable, content: string): void {
-  if (node.content !== content) {
+  if (String(node.content) !== content) {
     node.content = content;
   }
 }
 
 export function createSessionPanel(renderer: RenderContext, options: SessionPanelOptions): SessionPanel {
-  const box = new BoxRenderable(renderer, { flexDirection: "column", gap: 0, visible: false });
-  const header = new TextRenderable(renderer, {
-    content: "",
-    attributes: TextAttributes.BOLD,
-    selectable: false,
-    onMouseUp: (event) => {
-      if (event.button === 0) {
-        options.onToggle();
-      }
-    },
-  });
-  const details = new BoxRenderable(renderer, { flexDirection: "column", gap: 0 });
-  box.add(header);
-  box.add(details);
-  const metrics = LABELS.map((name) => {
-    const row = new BoxRenderable(renderer, { flexDirection: "row", justifyContent: "space-between", gap: 1 });
-    const label = new TextRenderable(renderer, { content: name, wrapMode: "none", flexShrink: 0 });
-    const value = new TextRenderable(renderer, { content: "", wrapMode: "none", textAlign: "right", truncate: true });
-    row.add(label);
-    row.add(value);
-    details.add(row);
-    return { label, value };
-  });
+  let view: PanelView | null = null;
+  try {
+    const box = new BoxRenderable(renderer, { flexDirection: "column", gap: 0, visible: false });
+    const header = new TextRenderable(renderer, {
+      content: "",
+      attributes: TextAttributes.BOLD,
+      selectable: false,
+      onMouseUp: (event) => {
+        if (event.button === 0) {
+          options.onToggle();
+        }
+      },
+    });
+    const details = new BoxRenderable(renderer, { flexDirection: "column", gap: 0 });
+    box.add(header);
+    box.add(details);
+    const metrics = LABELS.map((name) => {
+      const row = new BoxRenderable(renderer, { flexDirection: "row", justifyContent: "space-between", gap: 1 });
+      const label = new TextRenderable(renderer, { content: name, wrapMode: "none", flexShrink: 0 });
+      const value = new TextRenderable(renderer, { content: "", wrapMode: "none", textAlign: "right", truncate: true });
+      row.add(label);
+      row.add(value);
+      details.add(row);
+      return { label, value };
+    });
+    view = { box, header, details, metrics };
+  } catch {
+    // a broken renderer must not break registration
+  }
   return {
-    nodes: [box],
+    nodes: view === null ? [] : [view.box],
     update(rows: readonly string[]): void {
-      if (box.isDestroyed) {
+      if (view === null || view.box.isDestroyed) {
         return;
       }
+      const { box, header, details, metrics } = view;
       try {
         box.visible = rows.length > 0;
         details.visible = rows.length > 1;

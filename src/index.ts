@@ -12,7 +12,6 @@ import { openSettingsDialog, toggleSetting } from "./settings-dialog.js";
 
 export { openSettingsDialog } from "./settings-dialog.js";
 import { summarizeSession } from "./session-summary.js";
-import type { SessionSummary } from "./session-summary.js";
 
 type Context = Plugin.Context;
 type SlotClaim = Parameters<Context["ui"]["slot"]>[0];
@@ -140,7 +139,6 @@ const plugin = {
 
     let adapter: Adapter | null = null;
     let onFrame: (() => Promise<void>) | null = null;
-    let lastSummary: SessionSummary | null = null;
     let panel: ReturnType<typeof createSessionPanel> | null = null;
     let releaseSlot: (() => void) | null = null;
     let unpublishApi: (() => void) | null = null;
@@ -217,25 +215,30 @@ const plugin = {
       }
 
       try {
-        panel = createSessionPanel(context.renderer, {
-          textColors: context.theme.text,
-          onToggle: () => {
+        const onToggle = (): void => {
+          config.panelCollapsed = !config.panelCollapsed;
+          if (persist(config) === null) {
             config.panelCollapsed = !config.panelCollapsed;
-            if (persist(config) === null) {
-              config.panelCollapsed = !config.panelCollapsed;
-              notify();
-              return;
-            }
-            try {
-              context.renderer.requestRender();
-            } catch {
-              // renderer may already be torn down
-            }
-          },
-        });
+            notify();
+            return;
+          }
+          try {
+            context.renderer.requestRender();
+          } catch {
+            // renderer may already be torn down
+          }
+        };
         releaseSlot = context.ui.slot({
           append: "sidebar.content",
-          render: (): SlotElement => panel?.nodes as unknown as SlotElement,
+          render: ({ sessionID }): SlotElement => {
+            // The sidebar owns these renderables and destroys them on unmount.
+            const mountedPanel = createSessionPanel(context.renderer, { onToggle, textColors: context.theme.text });
+            panel = mountedPanel;
+            const timestamp = now();
+            const timeline = toTimeline(context.data.session.message.list(sessionID) ?? []);
+            mountedPanel.update(sessionPanelRows(summarizeSession(timeline, timestamp), config, timestamp));
+            return mountedPanel.nodes as unknown as SlotElement;
+          },
         });
       } catch {
         notify();
@@ -248,9 +251,9 @@ const plugin = {
             if (sessionID === null) {
               return;
             }
-            const timeline = toTimeline(context.data.session.message.list(sessionID));
-            lastSummary = summarizeSession(timeline, now());
-            panel?.update(sessionPanelRows(lastSummary, config, now()));
+            const timeline = toTimeline(context.data.session.message.list(sessionID) ?? []);
+            const timestamp = now();
+            panel?.update(sessionPanelRows(summarizeSession(timeline, timestamp), config, timestamp));
             adapter?.update(sessionID, rootNode(), timeline);
           } catch {
             notify();

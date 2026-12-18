@@ -12,7 +12,12 @@ type TextOptions = {
 class FakeBox {
   children: unknown[] = [];
   visible = true;
-  constructor(_renderer: unknown, readonly options: BoxOptions) {}
+  isDestroyed = false;
+  constructor(renderer: unknown, readonly options: BoxOptions) {
+    if (renderer === "broken") {
+      throw new Error("broken renderer");
+    }
+  }
   add(child: unknown): void {
     this.children.push(child);
   }
@@ -147,5 +152,23 @@ describe("createSessionPanel", () => {
       },
     });
     expect(() => panel.update(expandedRows)).not.toThrow();
+  });
+
+  test("a broken renderer during creation does not throw and yields no nodes", () => {
+    const renderer = "broken" as unknown as RenderContext;
+    expect(() => createSessionPanel(renderer, { onToggle: () => {}, textColors })).not.toThrow();
+    const panel = createSessionPanel(renderer, { onToggle: () => {}, textColors });
+    expect(panel.nodes).toEqual([]);
+    expect(() => panel.update(expandedRows)).not.toThrow();
+  });
+
+  test("update on a destroyed panel is skipped", () => {
+    const { panel, box, header, details } = panelWith();
+    panel.update(expandedRows);
+    header.content = "kept";
+    box.isDestroyed = true;
+    panel.update(["▸ Session Timestamp"]);
+    expect(header.content).toBe("kept");
+    expect(details.visible).toBe(true);
   });
 });
