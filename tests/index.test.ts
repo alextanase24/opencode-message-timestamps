@@ -7,19 +7,17 @@ mock.module("@opentui/core", () => ({
   StyledText: class {},
   RGBA: { fromInts: () => ({}) },
   BoxRenderable: class {
-    options: { flexDirection: string; gap: number; onMouseDown: () => void };
     children: unknown[] = [];
-    constructor(_ctx: unknown, options: { flexDirection: string; gap: number; onMouseDown: () => void }) {
-      this.options = options;
-    }
     add(child: unknown): void {
       this.children.push(child);
     }
   },
   TextRenderable: class {
     content: string;
-    constructor(_ctx: unknown, options: { content?: string }) {
+    onMouseUp?: (event: { button: number }) => void;
+    constructor(_ctx: unknown, options: { content?: string; onMouseUp?: (event: { button: number }) => void }) {
       this.content = options.content ?? "";
+      this.onMouseUp = options.onMouseUp;
     }
   },
 }));
@@ -90,6 +88,7 @@ function fakeContext(renderer: unknown, recorder: Recorder, extra: ContextOption
     options: extra.options ?? {},
     settingsPath: extra.settingsPath,
     renderer,
+    theme: { text: { base: "#ffffff", muted: "#808080" } },
     storage: {
       store: (_name: string, _options: unknown) => [
         { enabled: true },
@@ -165,7 +164,7 @@ async function runSlash(recorder: Recorder, name: string): Promise<void> {
   await command.run();
 }
 
-type FakeBox = { options: { onMouseDown: () => void }; children: Array<{ content: string }> };
+type FakeBox = { children: Array<{ content: string; onMouseUp?: (event: { button: number }) => void }> };
 
 function panelBox(recorder: Recorder): FakeBox {
   const nodes = recorder.claims[0].render() as unknown[];
@@ -321,13 +320,13 @@ describe("plugin settings wiring", () => {
     const recorder = newRecorder();
     plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath }));
 
-    panelBox(recorder).options.onMouseDown();
+    panelBox(recorder).children[0].onMouseUp?.({ button: 0 });
     expect(loadSettingsFile(settingsPath).panelCollapsed).toBe(true);
 
     await runFrame(recorder);
     expect(panelContent(recorder)).toContain("▸ Session Timestamp");
 
-    panelBox(recorder).options.onMouseDown();
+    panelBox(recorder).children[0].onMouseUp?.({ button: 0 });
     expect(loadSettingsFile(settingsPath).panelCollapsed).toBe(false);
   });
 
@@ -336,7 +335,7 @@ describe("plugin settings wiring", () => {
     const recorder = newRecorder();
     plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath }));
 
-    panelBox(recorder).options.onMouseDown();
+    panelBox(recorder).children[0].onMouseUp?.({ button: 0 });
 
     expect(recorder.toasts).toHaveLength(1);
     await runFrame(recorder);

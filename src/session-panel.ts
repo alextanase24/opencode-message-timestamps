@@ -1,5 +1,5 @@
 import { BoxRenderable, TextRenderable } from "@opentui/core";
-import type { RenderContext } from "@opentui/core";
+import type { RGBA, RenderContext } from "@opentui/core";
 import type { Config } from "./config.js";
 import { formatElapsed } from "./session-summary.js";
 import type { SessionSummary } from "./session-summary.js";
@@ -7,6 +7,7 @@ import { formatClock } from "./timestamps.js";
 import type { ZoneOptions } from "./timestamps.js";
 
 const TITLE = "Session Timestamp";
+const LABELS = ["Started", "Last", "Duration"];
 
 export function sessionPanelRows(
   summary: SessionSummary | null,
@@ -22,71 +23,66 @@ export function sessionPanelRows(
     return [header];
   }
   const age = formatElapsed(Math.max(0, now - summary.lastActivityAt));
-  const detail = (label: string, value: string): string => `• ${label.padEnd(10)}${value}`;
   return [
     header,
-    detail("Started", formatClock(summary.startedAt, config.hourFormat, false, zone)),
-    detail("Last", `${formatClock(summary.lastActivityAt, config.hourFormat, false, zone)} (${age} ago)`),
-    detail("Duration", formatElapsed(summary.elapsedMs)),
+    formatClock(summary.startedAt, config.hourFormat, false, zone),
+    `${formatClock(summary.lastActivityAt, config.hourFormat, false, zone)} (${age} ago)`,
+    formatElapsed(summary.elapsedMs),
   ];
 }
-
-export type PanelText = { content: string };
-
-export type PanelBox = { add?(child: unknown): void; remove?(child: unknown): void };
 
 export type SessionPanel = { readonly nodes: unknown[]; update(rows: readonly string[]): void };
 
 export type SessionPanelOptions = {
   onToggle: () => void;
-  createBox?: (renderer: RenderContext, onMouseDown: () => void) => PanelBox;
-  createText?: (renderer: RenderContext) => PanelText;
+  textColors: { readonly base: string | RGBA; readonly muted: string | RGBA };
 };
 
-const defaultCreateBox = (renderer: RenderContext, onMouseDown: () => void): PanelBox =>
-  new BoxRenderable(renderer, { flexDirection: "column", gap: 0, onMouseDown }) as unknown as PanelBox;
-
-const defaultCreateText = (renderer: RenderContext): PanelText =>
-  new TextRenderable(renderer, { content: "" }) as unknown as PanelText;
-
-function setContent(node: PanelText, content: string): void {
+function setContent(node: TextRenderable, content: string): void {
   if (node.content !== content) {
     node.content = content;
   }
 }
 
 export function createSessionPanel(renderer: RenderContext, options: SessionPanelOptions): SessionPanel {
-  const onMouseDown = (): void => options.onToggle();
-  let box: PanelBox | null = null;
-  let header: PanelText | null = null;
-  let details: PanelText | null = null;
-  let attached = false;
-  try {
-    box = (options.createBox ?? defaultCreateBox)(renderer, onMouseDown);
-    header = (options.createText ?? defaultCreateText)(renderer);
-    details = (options.createText ?? defaultCreateText)(renderer);
-    box.add?.(header);
-    box.add?.(details);
-    attached = true;
-  } catch {
-    // a broken renderer must not break registration
-  }
+  const box = new BoxRenderable(renderer, { flexDirection: "column", gap: 0, visible: false });
+  const header = new TextRenderable(renderer, {
+    content: "",
+    selectable: false,
+    onMouseUp: (event) => {
+      if (event.button === 0) {
+        options.onToggle();
+      }
+    },
+  });
+  const details = new BoxRenderable(renderer, { flexDirection: "column", gap: 0 });
+  box.add(header);
+  box.add(details);
+  const metrics = LABELS.map((name) => {
+    const row = new BoxRenderable(renderer, { flexDirection: "row", justifyContent: "space-between", gap: 1 });
+    const label = new TextRenderable(renderer, { content: name, wrapMode: "none", flexShrink: 0 });
+    const value = new TextRenderable(renderer, { content: "", wrapMode: "none", textAlign: "right", truncate: true });
+    row.add(label);
+    row.add(value);
+    details.add(row);
+    return { label, value };
+  });
   return {
-    nodes: box === null ? [] : [box as unknown],
+    nodes: [box],
     update(rows: readonly string[]): void {
-      if (box === null || header === null || details === null) {
+      if (box.isDestroyed) {
         return;
       }
       try {
+        box.visible = rows.length > 0;
+        details.visible = rows.length > 1;
+        const { base, muted } = options.textColors;
+        header.fg = base;
         setContent(header, rows[0] ?? "");
-        const detail = rows.slice(1).join("\n");
-        setContent(details, detail);
-        if (detail === "" && attached) {
-          box.remove?.(details);
-          attached = false;
-        } else if (detail !== "" && !attached) {
-          box.add?.(details);
-          attached = true;
+        for (const [index, { label, value }] of metrics.entries()) {
+          label.fg = muted;
+          value.fg = base;
+          setContent(value, rows[index + 1] ?? "");
         }
       } catch {
         // a hostile node must not break the frame

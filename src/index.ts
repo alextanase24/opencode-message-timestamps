@@ -218,6 +218,7 @@ const plugin = {
 
       try {
         panel = createSessionPanel(context.renderer, {
+          textColors: context.theme.text,
           onToggle: () => {
             config.panelCollapsed = !config.panelCollapsed;
             if (persist(config) === null) {
